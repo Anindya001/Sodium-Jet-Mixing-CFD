@@ -11,6 +11,8 @@ def generate(c,root):
             and type(c['iterations'])==int and c['iterations']>0):raise ValueError('Invalid flow inputs')
     if c['sweep_m_s'] is not None:raise ValueError('CI generates only one synthetic case')
     if c['scheme'] not in ['upwind','linearUpwind grad(U)']:raise ValueError('Unknown momentum scheme')
+    scalar_scheme=c.get('thermal_scheme','upwind')
+    if scalar_scheme not in ('upwind','linearUpwind grad(tag)'):raise ValueError('Unknown thermal scheme')
     probes=[(x+dx,y+dy,c['z_probe']) for dx,dy in c['probe_offsets'] for x,y in centres]
     if not probes or any(math.hypot(*p)>=c['P']/2 for p in c['probe_offsets']):raise ValueError('Invalid probe offsets')
     def write(path,body,cls='dictionary'):
@@ -60,7 +62,7 @@ divSchemes
  div(phi,k) bounded Gauss upwind;
  div(phi,omega) bounded Gauss upwind;
  div((nuEff*dev2(T(grad(U))))) Gauss linear;
- div(phi,tag) bounded Gauss upwind;
+ div(phi,tag) bounded Gauss '''+scalar_scheme+''';
 }
 laplacianSchemes { default Gauss linear corrected; }
 interpolationSchemes { default linear; }

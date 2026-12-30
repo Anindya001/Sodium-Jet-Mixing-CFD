@@ -1,6 +1,12 @@
 name: Synthetic seven-jet verification
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [baseline, advection, all]
+        default: baseline
+        description: Synthetic verification suite
   push:
     paths:
       - '.github/workflows/seven-jet.yml'
@@ -15,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [stock, coarse, medium, fine, extent, unequal]
+        variant: ${{ fromJSON(inputs.suite == 'all' && '["stock","coarse","medium","fine","extent","unequal","linear-coarse","linear-medium","linear-fine"]' || inputs.suite == 'baseline' && '["stock","coarse","medium","fine","extent","unequal"]' || '["linear-coarse","linear-medium","linear-fine"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Install OpenFOAM 12
@@ -61,4 +67,3 @@ jobs:
             verifyCase/manifest.json
             verifyCase/postProcessing/
           retention-days: 7
-
