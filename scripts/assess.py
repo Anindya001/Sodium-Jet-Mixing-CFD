@@ -23,16 +23,35 @@ def check(case,out):
         res=re.findall(r'Solving for '+field+r', Initial residual = ([^,]+),',log)
         if not res:raise RuntimeError('No residual trace for '+field)
         residuals[field]=float(res[-1])
-    summary={'type':'synthetic CI test only','max_probe_closure_error':err,'max_probe_holdout_error':hold,
+    phi=(case/str(m['inputs']['iterations'])/'phi').read_text()
+    q=[]
+    for patch in [f'jet{i}' for i in range(7)]+['top','sides']:
+        block=re.search(r'\b'+patch+r'\s*\{([^}]+)\}',phi).group(1)
+        vals=re.search(r'value\s+nonuniform\s+List<scalar>\s+(\d+)\s*\(([^)]*)\)',block)
+        if vals:
+            flux=list(map(float,vals.group(2).split()))
+            assert len(flux)==int(vals.group(1))
+        else:
+            val=float(re.search(r'value\s+uniform\s+([^;]+);',block).group(1))
+            mesh=(case/'constant/polyMesh/boundary').read_text()
+            count=int(re.search(r'\b'+patch+r'\s*\{[^}]*?nFaces\s+(\d+)',mesh).group(1))
+            flux=[val]*count
+        q.append(sum(flux))
+    imbalance=abs(sum(q))/abs(sum(q[:7]))
+    assert all(v<0 for v in q[:7])
+    summary={'type' :'synthetic CI test only','max_probe_closure_error':err,
+        'cells':m['cells'],'closure':m['inputs']['closure'],'relative_flux_imbalance':imbalance,
+        'central_probe_tags':last[0][:8],'probe_rows':[list(row[:8]) for row in last],
+        'central_neighbour_sum':sum(last[0][1:7]),'max_probe_holdout_error':hold,
         'last20_probe_drift':drift,'final_initial_residuals':residuals,
         'min_tag':min(map(min,last)),'max_tag':max(map(max,last)),
         'steady_screen':len(rows[0])>=20 and drift<1e-4 and max(residuals.values())<1e-4}
-    print(json.dumps(summary,indent=2))
+    print(json.dumps({k:v for k,v in summary.items() if k!='probe_rows'},indent=2))
     (out/'summary.json').write_text(json.dumps(summary,indent=2))
     with (out/'synthetic_probes.csv').open('w') as h:
         w=csv.writer(h);w.writerow(['x','y','z']+['jet'+str(i) for i in range(7)]+['background','holdout'])
         for p,r in zip(m['probes'],last):w.writerow([*p,*r])
-    if err>1e-3 or hold>1e-3 or summary['min_tag']<-.01 or summary['max_tag']>1.01:
+    if imbalance>1e-4 or err>1e-3 or hold>1e-3 or summary['min_tag']<-.01 or summary['max_tag']>1.01:
         raise RuntimeError('Synthetic consistency check failed')
     if not summary['steady_screen']:print('::warning::Fixed iteration test only. Steady screen NOT passed.')
 if __name__=='__main__':check(Path(sys.argv[1]),Path(sys.argv[2]))

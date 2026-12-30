@@ -78,12 +78,15 @@ relaxationFactors
  fields { p 0.25; }
  equations { U 0.65; k 0.55; omega 0.55; tag 0.85; }
 }''')
+    closure=c['closure']
+    if closure not in ('constantPrt','Kays'):raise ValueError('Unknown heat transport closure')
+    thermal,lib=('kaysTransport','libsevenJetKays') if closure=='Kays' else ('scalarTransport','libsolverFunctionObjects')
     fun=''
     for j in range(9):
         fun+=f'''transport{j}
 {{
- type scalarTransport;
- libs ("libsolverFunctionObjects.so");
+ type {thermal};
+ libs ("{lib}.so");
  field tag{j};
  schemesField tag;
  diffusivity viscosity;

@@ -4,16 +4,18 @@ on:
   push:
     paths:
       - '.github/workflows/seven-jet.yml'
-      - 'scripts/mesh.py'
-      - 'scripts/generate.py'
-      - 'scripts/assess.py'
+      - 'scripts/*.py'
       - 'config/synthetic.json'
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, coarse, medium, fine, extent, unequal]
     steps:
       - uses: actions/checkout@v4
       - name: Install OpenFOAM 12
@@ -36,7 +38,11 @@ jobs:
           command -v blockMesh
           foamRun -help > diagnostics/foamRun-help.txt
           dpkg-query -W openfoam12 > diagnostics/version.txt
-          python3 scripts/generate.py
+          python3 scripts/preflight.py
+          if [ "${{ matrix.variant }}" != stock ]; then
+            python3 scripts/build_kays.py > diagnostics/build.log 2>&1 || { tail -50 diagnostics/build.log; exit 1; }
+          fi
+          python3 scripts/variant.py "${{ matrix.variant }}"
           cd verifyCase
           blockMesh > ../diagnostics/block.log 2>&1 || { tail -60 ../diagnostics/block.log; exit 1; }
           checkMesh | tee ../diagnostics/mesh.log
@@ -45,11 +51,11 @@ jobs:
           tail -25 ../diagnostics/solve.log
           cd ..
           python3 scripts/assess.py verifyCase diagnostics
-      - name: Retain logs and mesh
+      - name: Retain logs and sampled fields
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: seven-jet-diagnostics
+          name: seven-jet-${{ matrix.variant }}
           path: |
             diagnostics/
             verifyCase/manifest.json
