@@ -1,0 +1,14 @@
+{
+  "purpose": "generic mesh software test only; no plant geometry",
+  "diameter_m": 0.1,
+  "pitch_m": 0.2,
+  "tc_height_m": 0.23,
+  "width_m": 0.8,
+  "height_m": 0.6,
+  "nx": 40,
+  "ny": 40,
+  "nz": 40,
+  "velocity_min_m_s": null,
+  "velocity_max_m_s": null,
+  "velocity_step_m_s": null
+}
