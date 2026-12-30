@@ -1,0 +1,45 @@
+name: OpenFOAM installation and geometry checks
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/openfoam-check.yml'
+      - 'scripts/generate_mesh.py'
+      - 'config/geometry.json'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenFOAM 12
+        shell: bash
+        run: |
+          sudo sh -c "wget -O - https://dl.openfoam.org/gpg.key > /etc/apt/trusted.gpg.d/openfoam.asc"
+          sudo add-apt-repository -y http://dl.openfoam.org/ubuntu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openfoam12
+          dpkg-query -W openfoam12
+      - name: Official OpenFOAM tutorial and synthetic seven-inlet mesh check
+        shell: bash
+        run: |
+          set -eo pipefail
+          source /opt/openfoam12/etc/bashrc
+          mkdir -p diagnostics
+          foamRun -help > diagnostics/foamRun-help.txt
+          dpkg-query -W openfoam12 > diagnostics/version.txt
+          python3 scripts/generate_mesh.py --case case
+          (cd case; blockMesh; checkMesh) 2>&1 | tee diagnostics/mesh.log
+          cp -r "$FOAM_TUTORIALS/incompressibleFluid/pitzDailySteady" tutorial
+          (cd tutorial; blockMesh; checkMesh; foamRun) 2>&1 | tee diagnostics/tutorial.log
+      - name: Retain logs and mesh
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openfoam-diagnostics
+          path: |
+            diagnostics/
+            case/
+          retention-days: 7
