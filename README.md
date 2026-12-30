@@ -2,7 +2,7 @@
 
 The model computes the influence of seven circular jets and the surrounding fluid on seven virtual probes. All examples use synthetic inputs. This revision tests inverse reconstruction on synthetic data only. The actual velocity range remains unset.
 
-[Verification results](docs/verification.md) · [Evidence and unresolved inputs](docs/evidence.md) · [Synthetic inputs](config/synthetic.json)
+[Illustrative velocity study](docs/velocity-study.md) · [Verification results](docs/verification.md) · [Evidence and unresolved inputs](docs/evidence.md) · [Synthetic inputs](config/synthetic.json)
 
 ## Reproduce a case
 

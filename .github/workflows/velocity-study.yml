@@ -1,0 +1,73 @@
+name: Illustrative liquid-sodium velocity study
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'sweep/**'
+      - '.github/workflows/velocity-study.yml'
+permissions:
+  contents: read
+jobs:
+  simulate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: zero-diffusion, speed: 0, mesh: coarse, model: laminar, iterations: 240}
+          - {id: u025, speed: 0.25, mesh: coarse, model: RNGkEpsilon, iterations: 420}
+          - {id: u05, speed: 0.5, mesh: coarse, model: RNGkEpsilon, iterations: 420}
+          - {id: u1, speed: 1, mesh: coarse, model: RNGkEpsilon, iterations: 420}
+          - {id: u2, speed: 2, mesh: coarse, model: RNGkEpsilon, iterations: 420}
+          - {id: u3, speed: 3, mesh: coarse, model: RNGkEpsilon, iterations: 420}
+          - {id: u4, speed: 4, mesh: coarse, model: RNGkEpsilon, iterations: 420}
+          - {id: u5, speed: 5, mesh: coarse, model: RNGkEpsilon, iterations: 420}
+          - {id: u6, speed: 6, mesh: coarse, model: RNGkEpsilon, iterations: 420}
+          - {id: u7, speed: 7, mesh: coarse, model: RNGkEpsilon, iterations: 420}
+          - {id: u3-medium, speed: 3, mesh: medium, model: RNGkEpsilon, iterations: 500}
+          - {id: u7-medium, speed: 7, mesh: medium, model: RNGkEpsilon, iterations: 500}
+          - {id: u3-sst, speed: 3, mesh: coarse, model: kOmegaSST, iterations: 420}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Foundation OpenFOAM 12
+        shell: bash
+        run: |
+          sudo sh -c "wget -O - https://dl.openfoam.org/gpg.key > /etc/apt/trusted.gpg.d/openfoam.asc"
+          sudo add-apt-repository -y http://dl.openfoam.org/ubuntu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openfoam12
+      - name: Generate, mesh and solve
+        shell: bash
+        run: |
+          mkdir -p diagnostics
+          set +e
+          set +o pipefail
+          source /opt/openfoam12/etc/bashrc
+          set -eo pipefail
+          dpkg-query -W openfoam12 > diagnostics/version.txt
+          if [ "${{ matrix.model }}" != laminar ]; then
+            python3 scripts/build_kays.py > diagnostics/build.log 2>&1 || { tail -60 diagnostics/build.log; exit 1; }
+          fi
+          python3 sweep/setup.py --speed "${{ matrix.speed }}" --mesh "${{ matrix.mesh }}" --model "${{ matrix.model }}" --iterations "${{ matrix.iterations }}"
+          cd verifyCase
+          blockMesh > ../diagnostics/block.log 2>&1 || { tail -60 ../diagnostics/block.log; exit 1; }
+          checkMesh | tee ../diagnostics/mesh.log
+          grep -q 'Mesh OK' ../diagnostics/mesh.log
+          foamRun > ../diagnostics/solve.log 2>&1 || { tail -100 ../diagnostics/solve.log; exit 1; }
+          cd ..
+          python3 sweep/assess_case.py verifyCase diagnostics
+      - name: Archive fields and actual sampled slices
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: velocity-${{ matrix.id }}
+          path: |
+            diagnostics/
+            verifyCase/manifest.json
+            verifyCase/constant/
+            verifyCase/system/
+            verifyCase/0/
+            verifyCase/${{ matrix.iterations }}/
+            verifyCase/postProcessing/
+          retention-days: 7
