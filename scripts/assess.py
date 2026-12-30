@@ -1,0 +1,38 @@
+"""Separate numerical consistency checks from evidence of steady convergence."""
+from pathlib import Path
+import sys,json,csv,math,re
+
+def check(case,out):
+    m=json.loads((case/'manifest.json').read_text())
+    log=(out/'solve.log').read_text()
+    rows=[]
+    for j in range(9):
+        f=next((case/'postProcessing'/'sensors').glob('*/tag'+str(j)))
+        data=[[float(v) for v in l.split()] for l in f.read_text().splitlines() if l.strip() and not l.lstrip().startswith('#')]
+        assert data and all(len(row)==len(m['probes'])+1 for row in data)
+        assert all(math.isfinite(x) and abs(x)<1e6 for row in data for x in row)
+        assert data[-1][0]==m['inputs']['iterations']
+        rows.append(data)
+    assert all([r[0] for r in t]==[r[0] for r in rows[0]] for t in rows)
+    last=list(zip(*(r[-1][1:] for r in rows)))
+    err=max(abs(sum(row[:8])-1) for row in last)
+    hold=max(abs(sum(q*w for q,w in zip(row,m['weights']))-row[8]) for row in last)
+    drift=max(abs(y-x) for tag in rows for r in tag[-20:] for x,y in zip(r[1:],tag[-1][1:]))
+    residuals={}
+    for field in ['Ux','Uy','Uz','k','omega','p']+['tag'+str(n) for n in range(9)]:
+        res=re.findall(r'Solving for '+field+r', Initial residual = ([^,]+),',log)
+        if not res:raise RuntimeError('No residual trace for '+field)
+        residuals[field]=float(res[-1])
+    summary={'type':'synthetic CI test only','max_probe_closure_error':err,'max_probe_holdout_error':hold,
+        'last20_probe_drift':drift,'final_initial_residuals':residuals,
+        'min_tag':min(map(min,last)),'max_tag':max(map(max,last)),
+        'steady_screen':len(rows[0])>=20 and drift<1e-4 and max(residuals.values())<1e-4}
+    print(json.dumps(summary,indent=2))
+    (out/'summary.json').write_text(json.dumps(summary,indent=2))
+    with (out/'synthetic_probes.csv').open('w') as h:
+        w=csv.writer(h);w.writerow(['x','y','z']+['jet'+str(i) for i in range(7)]+['background','holdout'])
+        for p,r in zip(m['probes'],last):w.writerow([*p,*r])
+    if err>1e-3 or hold>1e-3 or summary['min_tag']<-.01 or summary['max_tag']>1.01:
+        raise RuntimeError('Synthetic consistency check failed')
+    if not summary['steady_screen']:print('::warning::Fixed iteration test only. Steady screen NOT passed.')
+if __name__=='__main__':check(Path(sys.argv[1]),Path(sys.argv[2]))

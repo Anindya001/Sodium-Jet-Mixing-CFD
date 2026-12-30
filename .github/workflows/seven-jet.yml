@@ -1,0 +1,58 @@
+name: Synthetic seven-jet verification
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/seven-jet.yml'
+      - 'scripts/mesh.py'
+      - 'scripts/generate.py'
+      - 'scripts/assess.py'
+      - 'config/synthetic.json'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenFOAM 12
+        shell: bash
+        run: |
+          sudo sh -c "wget -O - https://dl.openfoam.org/gpg.key > /etc/apt/trusted.gpg.d/openfoam.asc"
+          sudo add-apt-repository -y http://dl.openfoam.org/ubuntu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openfoam12
+          dpkg-query -W openfoam12
+      - name: Solve synthetic seven-jet flow and nine transport fields
+        shell: bash
+        run: |
+          mkdir -p diagnostics
+          set +e
+          set +o pipefail
+          source /opt/openfoam12/etc/bashrc
+          set -eo pipefail
+          command -v foamRun
+          command -v blockMesh
+          foamRun -help > diagnostics/foamRun-help.txt
+          dpkg-query -W openfoam12 > diagnostics/version.txt
+          python3 scripts/generate.py
+          cd verifyCase
+          blockMesh > ../diagnostics/block.log 2>&1 || { tail -60 ../diagnostics/block.log; exit 1; }
+          checkMesh | tee ../diagnostics/mesh.log
+          grep -q 'Mesh OK' ../diagnostics/mesh.log
+          foamRun > ../diagnostics/solve.log 2>&1 || { tail -90 ../diagnostics/solve.log; exit 1; }
+          tail -25 ../diagnostics/solve.log
+          cd ..
+          python3 scripts/assess.py verifyCase diagnostics
+      - name: Retain logs and mesh
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seven-jet-diagnostics
+          path: |
+            diagnostics/
+            verifyCase/manifest.json
+            verifyCase/postProcessing/
+          retention-days: 7
+
