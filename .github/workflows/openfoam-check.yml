@@ -25,9 +25,13 @@ jobs:
       - name: Official OpenFOAM tutorial and synthetic seven-inlet mesh check
         shell: bash
         run: |
-          set -eo pipefail
-          source /opt/openfoam12/etc/bashrc
           mkdir -p diagnostics
+          set +e
+          set +o pipefail
+          source /opt/openfoam12/etc/bashrc
+          set -eo pipefail
+          command -v foamRun
+          command -v blockMesh
           foamRun -help > diagnostics/foamRun-help.txt
           dpkg-query -W openfoam12 > diagnostics/version.txt
           python3 scripts/generate_mesh.py --case case
