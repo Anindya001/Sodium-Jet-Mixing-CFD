@@ -1,0 +1,73 @@
+name: Retry laboratory installation
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/lab-pitch-retry.yml']
+permissions:
+  contents: read
+jobs:
+  sweep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        pitch: [45,50]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenFOAM 12
+        run: |
+          sudo sh -c "wget -O - https://dl.openfoam.org/gpg.key > /etc/apt/trusted.gpg.d/openfoam.asc"
+          sudo add-apt-repository -y http://dl.openfoam.org/ubuntu
+          sudo apt-get update
+          sudo apt-get -o Acquire::Retries=6 -o Acquire::http::Timeout=15 install -y --no-install-recommends openfoam12
+      - name: Run illustrative fixture
+        shell: bash
+        env:
+          PITCH: ${{ matrix.pitch }}
+        run: |
+          set +e
+          set +o pipefail
+          source /opt/openfoam12/etc/bashrc
+          set -eo pipefail
+          python3 scripts/build_kays.py
+          python3 - <<'PY'
+          import pathlib,json,os
+          f=pathlib.Path("sweep/setup.py")
+          s=f.read_text()
+          assert s.count("0 <= speed <= 7:")==1
+          f.write_text(s.replace("0 <= speed <= 7:", "0 <= speed <= 10:"))
+          c=json.load(open("sweep/config.json"))
+          c['P']=int(os.environ['PITCH'])/1000
+          pathlib.Path('lab.json').write_text(json.dumps(c))
+          PY
+          mkdir results
+          failed=0
+          for i in 1 2 0 {3..20}; do
+            u=$(python3 -c "print($i/2)")
+            model=RNGkEpsilon
+            if [ "$i" = 0 ]; then model=laminar; fi
+            d="results/u$i"
+            mkdir "$d"
+            echo "P=$PITCH mm U=$u m/s"
+            python3 sweep/setup.py --config lab.json --speed "$u" --model "$model" --mesh coarse --iterations 600
+            (cd verifyCase && blockMesh > ../$d/block.log 2>&1 && checkMesh > ../$d/mesh.log 2>&1 && grep -q 'Mesh OK' ../$d/mesh.log) || exit 1
+            if (cd verifyCase && foamRun > ../$d/solve.log 2>&1) && python3 sweep/assess_case.py verifyCase "$d" > "$d/assessment.log" 2>&1 && python3 -c "import json; assert json.load(open('$d/summary.json'))['steady_screen']"; then
+              echo PASS
+            else
+              echo "Failure or unsteady at $u"; failed=1
+            fi
+            tail -150 "$d/solve.log" > "$d/tail.log"
+            rm -f "$d/solve.log"
+            mv verifyCase/manifest.json "$d/"
+            rm -rf verifyCase
+          done
+          exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-pitch-${{ matrix.pitch }}
+          path: results/
+          retention-days: 14
+
