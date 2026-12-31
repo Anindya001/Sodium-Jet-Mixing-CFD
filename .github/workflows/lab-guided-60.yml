@@ -1,0 +1,48 @@
+name: Illustrative 60 mm guided laboratory tank
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/lab-guided-60.yml']
+permissions:
+  contents: read
+jobs:
+  comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        guide: [open, guided]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenFOAM 12
+        run: |
+          sudo sh -c "wget -O - https://dl.openfoam.org/gpg.key > /etc/apt/trusted.gpg.d/openfoam.asc"
+          sudo add-apt-repository -y http://dl.openfoam.org/ubuntu
+          sudo apt-get update
+          sudo apt-get -o Acquire::Retries=6 -o Acquire::http::Timeout=15 install -y --no-install-recommends openfoam12
+      - name: Build and solve the generic fixture
+        shell: bash
+        env:
+          GUIDE: ${{ matrix.guide }}
+        run: |
+          set +e
+          set +o pipefail
+          source /opt/openfoam12/etc/bashrc
+          set -eo pipefail
+          mkdir results
+          python3 guided_lab/fixture.py --case labCase --guard "$GUIDE" > results/setup.log
+          cp labCase/manifest.json results/
+          (cd labCase && blockMesh > ../results/block.log 2>&1 && checkMesh > ../results/mesh.log 2>&1 && grep -q 'Mesh OK' ../results/mesh.log)
+          solver_status=0
+          (cd labCase && foamRun > ../results/solve.log 2>&1) || solver_status=$?
+          tail -200 results/solve.log > results/tail.log
+          cp -r labCase/postProcessing results/probes || true
+          if [ "$solver_status" != 0 ]; then exit "$solver_status"; fi
+          python3 guided_lab/assess.py labCase results > results/assessment.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guided-lab-60-${{ matrix.guide }}
+          path: results/
+          retention-days: 14
